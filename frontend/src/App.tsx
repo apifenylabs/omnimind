@@ -19,6 +19,7 @@ interface ListMemory {
   text: string;
   tags: string[];
   source: string;
+  score?: number;
   created_at: string;
 }
 

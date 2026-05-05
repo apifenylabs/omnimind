@@ -1,0 +1,15 @@
+__pycache__
+*.pyc
+.env
+.venv
+venv
+.git
+.gitignore
+*.md
+node_modules
+frontend/node_modules
+frontend/dist
+*.db
+.pytest_cache
+.cursorrules
+master_schema.json

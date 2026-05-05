@@ -1,0 +1,33 @@
+# OmniMind — Core requirements
+# Generated for production Docker build
+# GPU/CUDA packages excluded (CPU-only inference)
+
+annotated-types>=0.7.0
+anyio>=4.0.0
+fastapi>=0.115.0
+huggingface-hub>=0.20.0
+httpx>=0.28.0
+loguru>=0.7.0
+numpy>=1.26.0
+onnxruntime>=1.20.0
+packaging>=24.0
+pillow>=10.0.0
+pydantic>=2.0.0
+pydantic-core>=2.0.0
+PyJWT>=2.0.0
+python-dotenv>=1.0.0
+qdrant-client>=1.10.0
+scikit-learn>=1.5.0
+sentence-transformers>=3.0.0
+SQLAlchemy>=2.0.0
+starlette>=0.40.0
+tokenizers>=0.20.0
+torch>=2.5.0
+tqdm>=4.65.0
+transformers>=4.45.0
+typing-extensions>=4.12.0
+uvicorn[standard]>=0.30.0
+psycopg2-binary>=2.9.0
+
+# Testing (optional, for CI)
+pytest>=8.0.0
