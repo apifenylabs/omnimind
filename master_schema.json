@@ -1,0 +1,195 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OmniMind API v0.2.0",
+  "description": "Master schema for OmniMind — Zero-Knowledge AI Memory Layer",
+  "version": "0.2.0",
+  "type": "object",
+  "definitions": {
+    "UserID": {
+      "type": "string",
+      "description": "UUID or arbitrary user identifier. Injected via X-User-ID header.",
+      "examples": ["chris-test", "user_abc123", "openclaw-agent"]
+    },
+    "APIKey": {
+      "type": "string",
+      "description": "Static API key. Sent as X-API-Key header. Configured via MEMORY_API_KEY env var."
+    },
+    "Source": {
+      "type": "string",
+      "enum": ["telegram", "api", "web", "cli", "integration", "openclaw-plugin"],
+      "description": "Origin of the memory entry."
+    },
+    "Tag": {
+      "type": "string",
+      "maxLength": 50
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 UTC timestamp."
+    },
+    "Vector": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 384,
+      "maxItems": 384,
+      "description": "384-dimensional embedding vector from all-MiniLM-L6-v2."
+    }
+  },
+  "endpoints": {
+    "POST /memories": {
+      "description": "Store a memory with vector embedding",
+      "auth": "X-API-Key + X-User-ID",
+      "request": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The memory content to store"
+          },
+          "tags": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/Tag" },
+            "maxItems": 10,
+            "default": []
+          },
+          "source": {
+            "$ref": "#/definitions/Source",
+            "default": "api"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["stored"] }
+        }
+      }
+    },
+    "POST /memories/query": {
+      "description": "Semantic search over memories",
+      "auth": "X-API-Key + X-User-ID",
+      "request": {
+        "type": "object",
+        "required": ["q"],
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Natural language search query"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": ["results"],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "text", "tags", "source", "created_at"],
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "text": { "type": "string" },
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "source": { "$ref": "#/definitions/Source" },
+                "score": { "type": "number", "minimum": 0, "maximum": 1 },
+                "created_at": { "type": "string", "format": "date-time" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "GET /memories/user/{user_id}": {
+      "description": "List all memories for a user (paginated)",
+      "auth": "X-API-Key + X-User-ID (must match {user_id})",
+      "parameters": {
+        "page": { "type": "integer", "minimum": 1, "default": 1 },
+        "per_page": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+      },
+      "response": {
+        "type": "object",
+        "required": ["total", "page", "per_page", "memories"],
+        "properties": {
+          "total": { "type": "integer" },
+          "page": { "type": "integer" },
+          "per_page": { "type": "integer" },
+          "memories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "text", "tags", "source", "created_at"],
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "text": { "type": "string" },
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "source": { "$ref": "#/definitions/Source" },
+                "created_at": { "type": "string", "format": "date-time" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "DELETE /memories/{id}": {
+      "description": "Delete a memory from both DB and vector store",
+      "auth": "X-API-Key + X-User-ID (must own the memory)",
+      "response": {
+        "type": "object",
+        "required": ["status", "id"],
+        "properties": {
+          "status": { "type": "string", "enum": ["deleted"] },
+          "id": { "type": "string", "format": "uuid" }
+        }
+      }
+    },
+    "GET /ping": {
+      "description": "Health check",
+      "auth": "none",
+      "response": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ok"] }
+        }
+      }
+    }
+  },
+  "error_responses": {
+    "401": {
+      "description": "Missing or invalid X-API-Key or X-User-ID",
+      "body": { "detail": "Invalid or missing X-API-Key" }
+    },
+    "403": {
+      "description": "Cannot access another user's data",
+      "body": { "detail": "Cannot list another user's memories" }
+    },
+    "404": {
+      "description": "Memory not found",
+      "body": { "detail": "Memory not found" }
+    },
+    "422": {
+      "description": "Validation error (schema violation)",
+      "body": {
+        "detail": [
+          {
+            "type": "string",
+            "loc": ["body", "field_name"],
+            "msg": "string",
+            "input": {}
+          }
+        ]
+      }
+    },
+    "429": {
+      "description": "Rate limit exceeded (10 req/s per user_id)",
+      "body": { "detail": "Rate limit exceeded. Try again later." }
+    }
+  }
+}

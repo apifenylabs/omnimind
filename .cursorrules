@@ -1,0 +1,38 @@
+# OmniMind — .cursorrules
+
+## Plan Before Code
+- No code without understanding the full request first.
+- For any change >50 lines, write a 1-3 line plan and wait for approval.
+- For schema changes, write the migration first, then the code.
+- Read existing files before writing — don't duplicate or conflict.
+
+## Governance (after every change)
+- Schema validation before any insert (fail hard on 422).
+- Rate limit: 10 req/sec per user_id (token bucket).
+- Auth: ALL endpoints require valid X-API-Key + X-User-ID.
+- No subprocess, no os.system, no file writes except /tmp (cleaned hourly).
+- No secrets committed — .env is .gitignored.
+- Default model: DeepSeek-chat. Ollama local for simple tasks. Gemini Flash for research. Claude only after 2 failures + human approval.
+
+## File Rules
+- Max 300 lines per file. If a file exceeds this, split it.
+- One responsibility per file.
+- All public functions/types get docstrings.
+- `any` is forbidden — use proper TypeScript/Pydantic types.
+
+## Backend
+- FastAPI async-only. CPU-bound work (embeddings) wrapped in run_in_executor.
+- SQLAlchemy models in database.py. All migrations explicit.
+- Qdrant collection: "memories", 384 dims, cosine distance.
+- Phase 1: plaintext. Phase 2: AES-256-GCM encrypted_blob + iv.
+
+## Frontend
+- Tailwind v4 + React 19 + TypeScript.
+- API calls through axios with error handling.
+- Auth state persisted to localStorage.
+- No class components — hooks only.
+
+## Deployment
+- docker compose up in infra/ for Postgres + Qdrant.
+- Backend: uvicorn backend.main:app --port 8000.
+- Frontend: npm run dev (port 5173) or npm run build for production.

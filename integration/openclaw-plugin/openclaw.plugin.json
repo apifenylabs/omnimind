@@ -1,0 +1,27 @@
+{
+  "id": "omnimind",
+  "name": "OmniMind",
+  "description": "Persistent AI memory layer with vector search. Store and recall memories via FastAPI backend + Qdrant.",
+  "version": "0.2.0",
+  "author": "Alpha Orchestras",
+  "license": "MIT",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "apiUrl": {
+        "type": "string",
+        "default": "http://localhost:8000"
+      },
+      "apiKey": {
+        "type": "string",
+        "default": "dev-key-change-me"
+      },
+      "defaultUserId": {
+        "type": "string",
+        "default": "openclaw-agent"
+      }
+    },
+    "required": ["apiUrl", "apiKey"]
+  }
+}

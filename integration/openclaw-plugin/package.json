@@ -1,0 +1,14 @@
+{
+  "name": "openclaw-plugin-omnimind",
+  "version": "0.2.0",
+  "description": "OmniMind memory plugin for OpenClaw agents",
+  "main": "index.js",
+  "openclaw": {
+    "plugins": {
+      "omnimind": {
+        "manifest": "openclaw.plugin.json",
+        "entry": "index.js"
+      }
+    }
+  }
+}
