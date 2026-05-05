@@ -52,6 +52,9 @@ app.add_middleware(
 # --- Global Qdrant client ---
 qdrant = create_qdrant_client()
 
+# Ensure collection exists (also handles case where startup event hasn't fired)
+ensure_collection(qdrant)
+
 
 @app.on_event("startup")
 async def startup():
@@ -65,7 +68,7 @@ async def startup():
 
 
 class StoreMemoryRequest(BaseModel):
-    text: str = Field(..., max_length=2000)
+    text: str = Field(..., min_length=1, max_length=2000)
     tags: list[str] = Field(default_factory=list, max_length=10)
     source: str = Field(default="api")
 

@@ -31,3 +31,8 @@ class TokenBucket:
 
 
 rate_limiter = TokenBucket()
+
+
+def reset_rate_limiter():
+    """Clear all rate limit buckets. Used by tests."""
+    rate_limiter.buckets.clear()
