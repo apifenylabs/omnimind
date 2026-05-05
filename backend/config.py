@@ -49,12 +49,5 @@ EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM
 # Rate limiting
 RATE_LIMIT_PER_SEC = int(os.getenv("RATE_LIMIT_PER_SEC", "10"))
 
-# Encryption
-AES_KEY_LENGTH = 32  # AES-256
-GCM_NONCE_LENGTH = 12
-SCRYPT_COST = 2**14
-SCRYPT_BLOCK_SIZE = 8
-SCRYPT_PARALLEL = 1
-
 # Allowed sources for memories
 ALLOWED_SOURCES = {"telegram", "api", "web", "cli", "integration", "openclaw-plugin"}

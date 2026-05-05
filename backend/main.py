@@ -1,12 +1,19 @@
-"""OmniMind — Zero-Knowledge AI Memory API (main entry point).
+"""OmniMind — AI Memory API (Phase 1 MVP).
+
+Plaintext storage, static API key auth, Qdrant vector search.
 
 Endpoints:
-  POST   /memories           Store an encrypted memory
-  POST   /memories/query     Semantic search over memories
-  GET    /memories/user/{id} List user memories (metadata only)
-  DELETE /memories/{id}      Delete a memory
-  GET    /ping               Health check
-  GET    /health             Detailed health
+  POST   /memories              Store a memory with vector embedding
+  POST   /memories/query        Semantic search over memories
+  GET    /memories/user/{id}    List user memories (paginated)
+  DELETE /memories/{id}         Delete a memory
+  GET    /ping                  Health check
+  GET    /health                Detailed health
+
+Phase 2 additions:
+  - AES-256-GCM encryption of stored text
+  - Supabase JWT auth
+  - Encryption key derivation table
 """
 
 import json
@@ -21,10 +28,9 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
-from .config import CORS_ORIGINS, ALLOWED_SOURCES, EMBEDDING_DIM
-from .database import get_db, init_db, MemoryRecord, EncryptionKeyRecord
+from .config import CORS_ORIGINS, ALLOWED_SOURCES
+from .database import get_db, init_db, MemoryRecord
 from .auth import get_user_id
-from .crypto_utils import generate_salt, derive_key, encrypt, decrypt
 from .embeddings import embed_text
 from .vector_store import create_qdrant_client, ensure_collection, upsert_vector, search_vectors, delete_vector
 from .rate_limit import rate_limiter
@@ -33,7 +39,7 @@ logger = logging.getLogger("omnimind")
 
 # --- FastAPI app ---
 
-app = FastAPI(title="OmniMind API", version="0.1.0")
+app = FastAPI(title="OmniMind API", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -45,8 +51,6 @@ app.add_middleware(
 
 # --- Global Qdrant client ---
 qdrant = create_qdrant_client()
-
-ALLOWED_SOURCES = {"telegram", "api", "web", "cli", "integration", "openclaw-plugin"}
 
 
 @app.on_event("startup")
@@ -133,7 +137,6 @@ async def health():
     return {
         "status": "healthy",
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "vector_store": "local" if hasattr(qdrant, "_client") and qdrant._client is None else "remote",
     }
 
 
@@ -143,53 +146,20 @@ async def store_memory(
     user_id: str = Depends(authenticated_user),
     db: Session = Depends(get_db),
 ):
-    """Store an encrypted memory with vector embedding.
+    """Store a memory with vector embedding.
 
-    Data flow:
-    1. Client sends plaintext memory + tags
-    2. Validate JWT, extract user_id
-    3. Generate 384-dim embedding
-    4. Derive AES key from user_id + per-user salt
-    5. Encrypt plaintext with AES-256-GCM
-    6. Store encrypted blob + IV in PostgreSQL
-    7. Store vector + metadata in Qdrant
-    8. Discard plaintext from memory
-    9. Return {id, status: "stored"}
+    Phase 1: plaintext stored directly in text column.
+    Phase 2: text will be AES-256-GCM encrypted before storage.
     """
-    # Generate embedding (async safe via executor)
+    # Generate embedding (async-safe via executor)
     vector = await embed_text(body.text)
-
-    # Get or create encryption salt for this user
-    key_record = db.query(EncryptionKeyRecord).filter(
-        EncryptionKeyRecord.user_id == user_id
-    ).first()
-
-    if key_record is None:
-        salt_data = generate_salt()
-        key_record = EncryptionKeyRecord(
-            user_id=user_id,
-            salt=salt_data,
-        )
-        db.add(key_record)
-        db.commit()
-        salt = salt_data
-    else:
-        salt = key_record.salt
-
-    # Derive AES key. For MVP, password material = user_id.
-    # In production this should be derived from the user's actual password during signup.
-    aes_key = derive_key(user_id, salt)
-
-    # Encrypt
-    encrypted_blob, iv_b64 = encrypt(body.text, aes_key)
 
     # Store in DB
     memory_id = str(uuid.uuid4())
     record = MemoryRecord(
         id=memory_id,
         user_id=user_id,
-        encrypted_blob=encrypted_blob,
-        iv=iv_b64,
+        text=body.text,
         tags=json.dumps(body.tags),
         source=body.source,
         created_at=datetime.now(timezone.utc),
@@ -199,9 +169,6 @@ async def store_memory(
 
     # Store vector in Qdrant
     upsert_vector(qdrant, memory_id, vector, user_id)
-
-    # Discard plaintext
-    del body.text
 
     return StoreMemoryResponse(id=memory_id, status="stored")
 
@@ -216,9 +183,8 @@ async def query_memories(
 
     1. Embed query text
     2. Search Qdrant (top_k=10, filtered by user_id)
-    3. Fetch encrypted blobs from PostgreSQL
-    4. Decrypt using user's derived key
-    5. Return [{id, text, tags, score, created_at}, ...]
+    3. Fetch matching records from SQLite/PostgreSQL
+    4. Return [{id, text, tags, score, created_at}, ...]
     """
     query_vector = await embed_text(body.q)
 
@@ -226,10 +192,7 @@ async def query_memories(
     if not search_result:
         return QueryMemoryResponse(results=[])
 
-    # Map Qdrant results
-    rid_to_score = {}
-    for p in search_result:
-        rid_to_score[str(p.id)] = p.score
+    rid_to_score = {str(p.id): p.score for p in search_result}
 
     # Fetch from DB
     records = (
@@ -242,35 +205,21 @@ async def query_memories(
     )
     id_map = {r.id: r for r in records}
 
-    # Get encryption key
-    key_record = db.query(EncryptionKeyRecord).filter(
-        EncryptionKeyRecord.user_id == user_id
-    ).first()
-    if not key_record:
-        return QueryMemoryResponse(results=[])
-
-    aes_key = derive_key(user_id, key_record.salt)
-
     results = []
     for rid, score in rid_to_score.items():
         record = id_map.get(rid)
         if not record:
             continue
-        try:
-            plaintext = decrypt(record.encrypted_blob, record.iv, aes_key)
-            results.append(
-                MemoryResponse(
-                    id=str(record.id),
-                    text=plaintext,
-                    tags=json.loads(record.tags) if record.tags else [],
-                    source=record.source,
-                    score=score,
-                    created_at=record.created_at.isoformat() if record.created_at else "",
-                )
+        results.append(
+            MemoryResponse(
+                id=str(record.id),
+                text=record.text,
+                tags=json.loads(record.tags) if record.tags else [],
+                source=record.source,
+                score=score,
+                created_at=record.created_at.isoformat() if record.created_at else "",
             )
-        except Exception as e:
-            logger.error("Decryption failed for memory %s: %s", record.id, e)
-            continue
+        )
 
     results.sort(key=lambda r: r.score or 0.0, reverse=True)
     return QueryMemoryResponse(results=results)
@@ -284,11 +233,7 @@ async def list_user_memories(
     user_id: str = Depends(authenticated_user),
     db: Session = Depends(get_db),
 ):
-    """List all memories for a user (paginated, metadata only).
-
-    Content is not returned — only IDs and metadata.
-    Decryption requires a semantic query to regenerate embeddings.
-    """
+    """List all memories for a user (paginated, includes content in Phase 1)."""
     if target_user_id != user_id:
         raise HTTPException(status_code=403, detail="Cannot list another user's memories")
 
@@ -313,10 +258,10 @@ async def list_user_memories(
         "memories": [
             {
                 "id": r.id,
+                "text": r.text,
                 "tags": json.loads(r.tags) if r.tags else [],
                 "source": r.source,
                 "created_at": r.created_at.isoformat() if r.created_at else "",
-                "encrypted": True,
             }
             for r in records
         ],
@@ -329,7 +274,7 @@ async def delete_memory(
     user_id: str = Depends(authenticated_user),
     db: Session = Depends(get_db),
 ):
-    """Delete a memory from both PostgreSQL/SQLite and Qdrant."""
+    """Delete a memory from both DB and Qdrant."""
     record = (
         db.query(MemoryRecord)
         .filter(MemoryRecord.id == memory_id, MemoryRecord.user_id == user_id)
