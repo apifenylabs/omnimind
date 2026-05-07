@@ -1,0 +1,37 @@
+# OmniMind Fly.io Deployment
+# Deploy: flyctl launch --copy-config
+# Or: flyctl deploy
+
+app: omnimind
+primary_region: hkg
+
+build:
+  dockerfile: Dockerfile
+
+env:
+  DEPLOY_MODE: prod
+  MEMORY_API_KEY: change-me-production
+  QDRANT_HOST: omnimind-qdrant.internal
+  QDRANT_PORT: 6333
+  CORS_ORIGINS: https://omnimind-frontend.fly.dev
+  EMBEDDING_MODEL: sentence-transformers/all-MiniLM-L6-v2
+
+services:
+  - port: 8000
+    handlers:
+      - http
+    protocol: "tcp"
+    concurrency:
+      hard_limit: 25
+      soft_limit: 10
+      type: requests
+    internal_port: 8000
+
+machines:
+  - name: backend
+    size: shared-cpu-1x
+
+volumes:
+  - name: omnimind_data
+    size_gb: 1
+    mount_path: /app/data

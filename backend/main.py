@@ -22,13 +22,16 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
+import httpx
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
-from .config import CORS_ORIGINS, ALLOWED_SOURCES
+from .config import (
+    CORS_ORIGINS, ALLOWED_SOURCES, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
+)
 from .database import get_db, init_db, MemoryRecord
 from .auth import get_user_id
 from .embeddings import embed_text
@@ -140,6 +143,73 @@ async def health():
     return {
         "status": "healthy",
         "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/api/deploy-schema")
+async def deploy_schema():
+    """Return the SQL schema for Supabase deployment.
+    
+    Paste this SQL into Supabase Dashboard > SQL Editor to initialize the DB.
+    """
+    sql = """-- OmniMind Schema - Run in Supabase SQL Editor
+CREATE SCHEMA IF NOT EXISTS omnimind;
+
+CREATE TABLE IF NOT EXISTS omnimind.memories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    tags TEXT[] DEFAULT '{}',
+    source TEXT DEFAULT 'api',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_memories_user_id ON omnimind.memories (user_id);
+CREATE INDEX IF NOT EXISTS idx_memories_created_at ON omnimind.memories (created_at DESC);
+
+ALTER TABLE omnimind.memories ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS service_role_all ON omnimind.memories;
+CREATE POLICY service_role_all ON omnimind.memories FOR ALL USING (true) WITH CHECK (true);
+
+GRANT USAGE ON SCHEMA omnimind TO service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA omnimind TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA omnimind TO service_role;
+"""
+
+    # Try auto-deploy via Supabase Management API if SUPABASE_SERVICE_ROLE_KEY is set
+    mgmt_result = None
+    if SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:
+        project_ref = SUPABASE_URL.replace("https://", "").split(".")[0]
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                # Use the Data API's stored procedure approach: create a function on the fly
+                payload = {"query": sql.replace("\n", " ").replace("  ", " ").replace("    ", " ")}
+                resp = await client.post(
+                    f"https://api.supabase.com/platform/sql",
+                    json=payload,
+                    headers={
+                        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                        "Content-Type": "application/json",
+                        "X-Supabase-Project-Ref": project_ref,
+                    },
+                )
+                if resp.status_code == 200:
+                    mgmt_result = {"status": "applied"}
+                else:
+                    mgmt_result = {
+                        "status": "failed",
+                        "error": resp.text[:300],
+                        "note": "Management API may need a Supabase PAT instead of service_role key",
+                    }
+        except Exception as e:
+            mgmt_result = {"status": "error", "error": str(e)[:200]}
+
+    return {
+        "message": "Paste this SQL in Supabase Dashboard > SQL Editor",
+        "dashboard_url": f"https://supabase.com/dashboard/project/{SUPABASE_URL.replace('https://', '').split('.')[0]}/sql/new" if SUPABASE_URL else None,
+        "auto_deploy": mgmt_result,
+        "sql": sql,
     }
 
 
