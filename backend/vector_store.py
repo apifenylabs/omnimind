@@ -1,4 +1,4 @@
-"""OmniMind — Qdrant client wrapper.
+"""OmniMind — Qdrant client wrapper (v1.17 API compatible).
 
 Supports two modes:
   - DEV: QdrantLocal (in-memory, no Docker needed)
@@ -8,17 +8,7 @@ Supports two modes:
 import logging
 from typing import Optional
 
-from qdrant_client import QdrantClient
-from qdrant_client.http.models import (
-    Distance,
-    VectorParams,
-    PointStruct,
-    Filter,
-    FieldCondition,
-    MatchValue,
-    ScoredPoint,
-)
-from qdrant_client.local.qdrant_local import QdrantLocal
+from qdrant_client import QdrantClient, models
 
 from .config import DEPLOY_MODE, QDRANT_HOST, QDRANT_PORT, QDRANT_COLLECTION, EMBEDDING_DIM
 
@@ -48,7 +38,10 @@ def ensure_collection(client: QdrantClient) -> bool:
         if QDRANT_COLLECTION not in names:
             client.create_collection(
                 collection_name=QDRANT_COLLECTION,
-                vectors_config=VectorParams(size=EMBEDDING_DIM, distance=Distance.COSINE),
+                vectors_config=models.VectorParams(
+                    size=EMBEDDING_DIM,
+                    distance=models.Distance.COSINE,
+                ),
             )
             logger.info("Created Qdrant collection '%s'", QDRANT_COLLECTION)
         return True
@@ -58,12 +51,12 @@ def ensure_collection(client: QdrantClient) -> bool:
 
 
 def upsert_vector(client: QdrantClient, record_id: str, vector: list[float], user_id: str) -> bool:
-    """Store a vector point in Qdrant."""
+    """Store a vector point in Qdrant using v1.17 API."""
     try:
         client.upsert(
             collection_name=QDRANT_COLLECTION,
             points=[
-                PointStruct(
+                models.PointStruct(
                     id=record_id,
                     vector=vector,
                     payload={"record_id": record_id, "user_id": user_id},
@@ -78,17 +71,24 @@ def upsert_vector(client: QdrantClient, record_id: str, vector: list[float], use
 
 def search_vectors(
     client: QdrantClient, query_vector: list[float], user_id: str, top_k: int = 10
-) -> list[ScoredPoint]:
-    """Search Qdrant for similar vectors, filtered by user_id."""
+) -> list[models.ScoredPoint]:
+    """Search Qdrant for similar vectors, filtered by user_id.
+
+    Uses query_points (v1.17 API) instead of deprecated search().
+    """
     try:
-        return client.search(
+        result = client.query_points(
             collection_name=QDRANT_COLLECTION,
-            query_vector=query_vector,
+            query=query_vector,
             limit=top_k,
-            query_filter=Filter(
-                must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]
+            query_filter=models.Filter(
+                must=[models.FieldCondition(
+                    key="user_id",
+                    match=models.MatchValue(value=user_id)
+                )]
             ),
         )
+        return result.points
     except Exception as e:
         logger.error("Qdrant search failed: %s", e)
         return []
@@ -99,7 +99,9 @@ def delete_vector(client: QdrantClient, record_id: str) -> bool:
     try:
         client.delete(
             collection_name=QDRANT_COLLECTION,
-            points_selector=[record_id],
+            points_selector=models.PointIdsList(
+                points=[record_id]
+            ),
         )
         return True
     except Exception as e:
