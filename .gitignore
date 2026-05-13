@@ -9,3 +9,4 @@ dist/
 omnimind_dev.db
 *.db-shm
 *.db-wal
+*.egg-info/

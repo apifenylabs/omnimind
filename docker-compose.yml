@@ -1,51 +1,83 @@
-version: "3.8"
+# ─── OmniMind Production Docker Compose ───
+# One-command prod: docker compose up -d
+# Includes: FastAPI backend, Qdrant vector DB, Caddy reverse proxy + TLS
+#
+# Usage:
+#   docker compose build
+#   docker compose up -d
+#   curl https://omnimind.localhost/ping
 
 services:
   qdrant:
-    image: qdrant/qdrant:v1.12.0
-    ports:
-      - "6333:6333"
-      - "6334:6334"
+    image: qdrant/qdrant:v1.17.0
+    restart: unless-stopped
     volumes:
       - qdrant_storage:/qdrant/storage
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks:
+      - omnimind
 
   backend:
     build:
       context: .
       dockerfile: Dockerfile
+    restart: unless-stopped
     ports:
-      - "8000:8000"
-    depends_on:
-      qdrant:
-        condition: service_started
+      - "127.0.0.1:8000:8000"
     environment:
       - DEPLOY_MODE=prod
-      - MEMORY_API_KEY=${MEMORY_API_KEY:-change-me-production}
-      - DATABASE_URL=${DATABASE_URL:-sqlite:///./omnimind_dev.db}
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///data/omnimind.db}
+      - MEMORY_API_KEY=${MEMORY_API_KEY:?Set MEMORY_API_KEY in .env}
       - SUPABASE_URL=${SUPABASE_URL:-}
-      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5173}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      - SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_KEY:-}
+      - OMNIMIND_ENCRYPTION_SALT=${OMNIMIND_ENCRYPTION_SALT:-}
+      - RATE_LIMIT_PER_MIN=${RATE_LIMIT_PER_MIN:-60}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - LOG_DIR=/data/logs
     volumes:
-      - omnimind_data:/app/data
-    restart: unless-stopped
-
-  frontend:
-    build:
-      context: frontend
-      dockerfile: Dockerfile
-    ports:
-      - "5173:80"
+      - backend_data:/data
     depends_on:
-      - backend
-    environment:
-      - VITE_API_URL=${VITE_API_URL:-http://localhost:8000}
+      qdrant:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - omnimind
+
+  caddy:
+    image: caddy:2-alpine
     restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      - DOMAIN=${DOMAIN:-localhost}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - omnimind
 
 volumes:
   qdrant_storage:
-  omnimind_data:
+  backend_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  omnimind:
+    driver: bridge

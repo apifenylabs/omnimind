@@ -1,0 +1,49 @@
+# ─── Caddyfile for OmniMind Production ───
+# Handles TLS, reverse proxy, security headers, and rate limiting
+# 
+# In production, replace {env.DOMAIN} with your actual domain
+# e.g., api.omnimind.ai
+
+{$DOMAIN:localhost} {
+    # Security headers
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "geolocation=(), microphone=(), camera=()"
+        -Server
+    }
+
+    # Rate limiting
+    rate_limit {
+        zone dynamic {
+            key {remote_host}
+            events 100
+            window 1m
+        }
+    }
+
+    # Health check passthrough (no auth)
+    @health {
+        path /ping /health
+    }
+    handle @health {
+        reverse_proxy backend:8000
+    }
+
+    # All API calls require API key
+    @api {
+        path /memories* /api/*
+    }
+    handle @api {
+        # API key validation happens in the backend
+        reverse_proxy backend:8000
+    }
+
+    # Static documentation
+    handle {
+        root * /usr/share/caddy
+        file_server
+    }
+}
