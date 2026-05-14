@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OmniMind — AI Memory API | Developer Docs</title>
+  <meta name="description" content="OmniMind is a zero-knowledge AI memory API with vector search. Store, search, and retrieve memories with semantic embeddings and AES-256-GCM encryption.">
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --fg: #e4e4e7;
+      --muted: #71717a;
+      --accent: #6366f1;
+      --accent-glow: rgba(99, 102, 241, 0.25);
+      --border: #27272a;
+      --code-bg: #14141f;
+      --card-bg: #12121a;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.6;
+    }
+    .container { max-width: 900px; margin: 0 auto; padding: 0 24px; }
+
+    /* Hero */
+    .hero {
+      padding: 80px 0 60px;
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero h1 {
+      font-size: 3rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 16px;
+    }
+    .hero h1 span { color: var(--accent); }
+    .hero p {
+      font-size: 1.15rem;
+      color: var(--muted);
+      max-width: 600px;
+      margin: 0 auto 32px;
+    }
+    .cta-group { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .cta {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 24px; border-radius: 8px;
+      font-weight: 600; font-size: 0.925rem;
+      text-decoration: none; transition: all 0.2s;
+    }
+    .cta-primary {
+      background: var(--accent); color: white;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+    .cta-primary:hover { transform: translateY(-1px); box-shadow: 0 0 30px var(--accent-glow); }
+    .cta-secondary {
+      border: 1px solid var(--border); color: var(--fg);
+    }
+    .cta-secondary:hover { border-color: var(--accent); }
+
+    .badge-row {
+      display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;
+      margin-top: 24px;
+    }
+    .badge {
+      display: flex; align-items: center; gap: 6px;
+      padding: 6px 14px; border-radius: 20px;
+      background: var(--card-bg); border: 1px solid var(--border);
+      font-size: 0.85rem; color: var(--muted);
+    }
+    .badge-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+    }
+    .badge-dot.green { background: #22c55e; }
+    .badge-dot.blue { background: var(--accent); }
+
+    /* Sections */
+    section { padding: 64px 0; }
+    section h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-bottom: 24px;
+    }
+    section h2 span { color: var(--accent); }
+
+    /* Code */
+    pre, .code-block {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+    .code-block .comment { color: #6b7280; }
+    .code-block .keyword { color: #818cf8; }
+    .code-block .string { color: #34d399; }
+    .code-block .function { color: #f59e0b; }
+    .code-block .number { color: #f472b6; }
+
+    /* Features grid */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 16px;
+    }
+    .feature-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px;
+    }
+    .feature-icon { font-size: 1.5rem; margin-bottom: 8px; }
+    .feature-card h3 { font-size: 1rem; font-weight: 600; margin-bottom: 8px; }
+    .feature-card p { font-size: 0.875rem; color: var(--muted); }
+
+    /* Endpoints */
+    .endpoint {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .endpoint-header {
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 12px;
+    }
+    .method {
+      display: inline-block;
+      padding: 2px 8px; border-radius: 4px;
+      font-size: 0.75rem; font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .method.get { background: #1e3a5f; color: #60a5fa; }
+    .method.post { background: #14532d; color: #4ade80; }
+    .method.delete { background: #5c1a1a; color: #f87171; }
+    .endpoint-path {
+      font-family: 'SF Mono', monospace;
+      font-size: 0.9rem;
+    }
+    .endpoint p { font-size: 0.875rem; color: var(--muted); }
+    .endpoint pre { margin: 12px 0 0; }
+
+    /* Pricing */
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 16px;
+    }
+    .pricing-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px;
+      text-align: center;
+    }
+    .pricing-card.featured {
+      border-color: var(--accent);
+      position: relative;
+    }
+    .pricing-card.featured::after {
+      content: 'Popular';
+      position: absolute;
+      top: -10px; right: 16px;
+      background: var(--accent);
+      color: white;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 10px;
+    }
+    .pricing-card .price { font-size: 2rem; font-weight: 800; margin: 12px 0; }
+    .pricing-card .price span { font-size: 1rem; color: var(--muted); }
+    .pricing-card ul { list-style: none; font-size: 0.85rem; color: var(--muted); }
+    .pricing-card ul li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .pricing-card ul li:last-child { border: none; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+
+    @media (max-width: 600px) {
+      .hero h1 { font-size: 2rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="hero">
+    <div class="container">
+      <h1>Omni<span>Mind</span></h1>
+      <p>A zero-knowledge AI memory API with vector search. Store, search, and retrieve memories with semantic embeddings and AES-256-GCM encryption.</p>
+      <div class="cta-group">
+        <a href="#quickstart" class="cta cta-primary">Get Started →</a>
+        <a href="https://github.com/apifenylabs/omnimind" class="cta cta-secondary">GitHub</a>
+      </div>
+      <div class="badge-row">
+        <span class="badge"><span class="badge-dot green"></span>MIT License</span>
+        <span class="badge"><span class="badge-dot blue"></span>Python SDK</span>
+        <span class="badge"><span class="badge-dot blue"></span>REST API</span>
+        <span class="badge"><span class="badge-dot green"></span>Vector Search</span>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="container">
+      <h2>Why <span>OmniMind</span></h2>
+      <div class="features-grid">
+        <div class="feature-card">
+          <div class="feature-icon">🔍</div>
+          <h3>Semantic Search</h3>
+          <p>Memories are vector-embedded on storage and retrieved by meaning, not keywords. Built on Qdrant.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔐</div>
+          <h3>Zero-Knowledge Encryption</h3>
+          <p>AES-256-GCM with HKDF key derivation. The server never sees the encryption key.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">⚡</div>
+          <h3>Agent-Native</h3>
+          <p>Designed for AI agents. Store agent context, search across sessions, share memory between agents.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔌</div>
+          <h3>OpenClaw Plugin</h3>
+          <p>Works out of the box with OpenClaw agent runtime. Install and your agents have persistent memory.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔑</div>
+          <h3>Supabase Auth</h3>
+          <p>Optional JWT authentication via Supabase. Multi-tenant with per-user isolation.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">📦</div>
+          <h3>Python SDK</h3>
+          <p>First-class Python client with retry logic, typed errors, and full type hints.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart">
+    <div class="container">
+      <h2>Quickstart <span>(60 seconds)</span></h2>
+      <div class="code-block">
+        <span class="comment"># Install the Python SDK</span>
+        <span>pip install omnimind</span>
+        <span> </span>
+        <span class="comment"># Start using it right away</span>
+        <span>from omnimind import OmniMind</span>
+        <span> </span>
+        <span class="keyword">client</span> = OmniMind(api_key=<span class="string">"your-api-key"</span>, base_url=<span class="string">"http://localhost:8000"</span>)
+        <span> </span>
+        <span class="comment"># Store a memory</span>
+        <span>memory = client.store(</span>
+        <span>    text=<span class="string">"The user prefers dark mode and keyboard shortcuts"</span>,</span>
+        <span>    user_id=<span class="string">"user-123"</span>,</span>
+        <span>    tags=[<span class="string">"preferences"</span>, <span class="string">"ux"</span>],</span>
+        <span>)</span>
+        <span>print(f<span class="string">"Stored: {memory.id}"</span>)</span>
+        <span> </span>
+        <span class="comment"># Semantic search</span>
+        <span>results = client.query(</span>
+        <span>    q=<span class="string">"What UI preferences does the user have?"</span>,</span>
+        <span>    user_id=<span class="string">"user-123"</span>,</span>
+        <span>)</span>
+        <span>for r in results:</span>
+        <span>    print(f<span class="string">"  [{r.score:.3f}] {r.text[:60]}"</span>)</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="api">
+    <div class="container">
+      <h2>API <span>Reference</span></h2>
+
+      <div class="endpoint">
+        <div class="endpoint-header">
+          <span class="method post">POST</span>
+          <span class="endpoint-path">/memories</span>
+        </div>
+        <p>Store a memory with semantic embedding. The text is embedded and stored in the vector database for future retrieval.</p>
+        <pre>{
+  "text": "string (required, max 500 chars)",
+  "tags": ["string (optional, max 10 tags)"],
+  "source": "string (optional, default: 'api')"
+}
+
+→ 200: { "id": "uuid", "status": "stored" }</pre>
+      </div>
+
+      <div class="endpoint">
+        <div class="endpoint-header">
+          <span class="method post">POST</span>
+          <span class="endpoint-path">/memories/query</span>
+        </div>
+        <p>Semantic search. Finds memories by meaning, not by keyword matching.</p>
+        <pre>{
+  "q": "string (required)",
+  "top_k": 5,
+  "threshold": 0.0
+}
+
+→ 200: { "results": [
+  { "id": "uuid", "text": "...", "score": 0.87, "tags": [], "created_at": "..." }
+]}</pre>
+      </div>
+
+      <div class="endpoint">
+        <div class="endpoint-header">
+          <span class="method get">GET</span>
+          <span class="endpoint-path">/memories/user/{user_id}</span>
+        </div>
+        <p>List a user's memories with pagination.</p>
+        <pre>→ 200: {
+  "memories": [...],
+  "total": 57,
+  "page": 1,
+  "page_size": 20
+}</pre>
+      </div>
+
+      <div class="endpoint">
+        <div class="endpoint-header">
+          <span class="method delete">DELETE</span>
+          <span class="endpoint-path">/memories/{id}</span>
+        </div>
+        <p>Delete a memory by ID.</p>
+        <pre>→ 200: { "status": "deleted", "id": "uuid" }</pre>
+      </div>
+
+      <div class="endpoint">
+        <div class="endpoint-header">
+          <span class="method get">GET</span>
+          <span class="endpoint-path">/ping</span>
+        </div>
+        <p>Health check. Returns <code>{"status": "ok"}</code> when the service is running.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <div class="container">
+      <h2>Pricing <span>Plans</span></h2>
+      <div class="pricing-grid">
+        <div class="pricing-card">
+          <h3>Hobby</h3>
+          <div class="price">$0<span>/mo</span></div>
+          <ul>
+            <li>100 memories</li>
+            <li>10 queries/day</li>
+            <li>Basic auth</li>
+            <li>Community support</li>
+          </ul>
+        </div>
+        <div class="pricing-card featured">
+          <h3>Pro</h3>
+          <div class="price">$19<span>/mo</span></div>
+          <ul>
+            <li>10,000 memories</li>
+            <li>Unlimited queries</li>
+            <li>AES-256 encryption</li>
+            <li>Priority support</li>
+          </ul>
+        </div>
+        <div class="pricing-card">
+          <h3>Team</h3>
+          <div class="price">$99<span>/mo</span></div>
+          <ul>
+            <li>100,000 memories</li>
+            <li>Shared spaces</li>
+            <li>Team management</li>
+            <li>Slack support</li>
+          </ul>
+        </div>
+        <div class="pricing-card">
+          <h3>Enterprise</h3>
+          <div class="price">Custom</div>
+          <ul>
+            <li>Unlimited memories</li>
+            <li>On-prem deployment</li>
+            <li>SLA guarantee</li>
+            <li>Dedicated support</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="selfhost">
+    <div class="container">
+      <h2>Self-Host <span>in 1 command</span></h2>
+      <div class="code-block">
+        <span class="comment"># Clone the repo</span>
+        <span>git clone https://github.com/apifenylabs/omnimind.git</span>
+        <span>cd omnimind</span>
+        <span> </span>
+        <span class="comment"># Copy and edit config</span>
+        <span>cp .env.example .env</span>
+        <span> </span>
+        <span class="comment"># Launch production stack (Qdrant + backend + Caddy)</span>
+        <span>docker compose up -d</span>
+        <span> </span>
+        <span class="comment"># Verify it's running</span>
+        <span>curl http://localhost:8000/ping</span>
+        <span><span class="comment"># → {"status":"ok"}</span></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="deploy">
+    <div class="container">
+      <h2>Deploy <span>to Cloud</span></h2>
+      <p style="margin-bottom:12px;color:var(--muted);">One-click deploy to your preferred platform:</p>
+      <div class="code-block">
+        <span class="comment"># Fly.io</span>
+        <span>curl -L https://fly.io/install.sh | sh</span>
+        <span>bash scripts/deploy.sh --fly</span>
+        <span> </span>
+        <span class="comment"># Railway (no CLI needed)</span>
+        <span># Go to https://railway.app/new</span>
+        <span># Select the omnimind repo, it auto-detects the Dockerfile</span>
+        <span> </span>
+        <span class="comment"># Docker Compose (VPS)</span>
+        <span>bash scripts/deploy.sh --docker</span>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      <p>Built by <a href="https://github.com/apifenylabs">Apifeny Labs</a> · MIT License · <a href="https://github.com/apifenylabs/omnimind">GitHub</a></p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -61,6 +61,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# --- Billing routes (if Stripe configured) ---
+if HAS_BILLING and register_billing_routes is not None:
+    register_billing_routes(app)
+    logger.info("Stripe billing routes registered")
+
 # --- Global Qdrant client ---
 qdrant = create_qdrant_client()
 
