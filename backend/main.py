@@ -33,10 +33,19 @@ from .config import (
     CORS_ORIGINS, ALLOWED_SOURCES, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
 )
 from .database import get_db, init_db, MemoryRecord
-from .auth import get_user_id
+from .auth import get_user_id_middleware
+get_user_id = get_user_id_middleware()
 from .embeddings import embed_text
 from .vector_store import create_qdrant_client, ensure_collection, upsert_vector, search_vectors, delete_vector
 from .rate_limit import rate_limiter
+
+# Conditional Stripe billing (no-op if STRIPE_SECRET_KEY not set)
+try:
+    from .billing import register_routes as register_billing_routes
+    HAS_BILLING = True
+except Exception:
+    HAS_BILLING = False
+    register_billing_routes = None
 
 logger = logging.getLogger("omnimind")
 
