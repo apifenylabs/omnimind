@@ -1,19 +1,28 @@
-# OmniMind — Zero-Knowledge AI Memory API
+# OmniMind — Felix-Enhanced AI Memory API (v0.4)
 
-A production-ready AI memory service that stores, searches, and retrieves memories with vector embeddings.
+A hybrid memory service with semantic search + auto-maintained PARA life structure.
 
-> **Phase 1 (MVP)** — Plaintext storage with FastAPI + Qdrant + React dashboard.
-> **Phase 2** _(planned)_ — AES-256-GCM encryption with Supabase JWT auth.
+> **v0.4 (Felix Hybrid)** — Adds auto-setup `~/life/` PARA folders, daily notes,
+> ECL pipeline for event detection, Memify nightly consolidation (tacit knowledge
+> extraction), and CEO proactive heartbeat (reverse-prompt task generation).
 
 ## Features
 
+### Core Memory
 - 🔍 **Semantic memory search** — Qdrant vector DB with `all-MiniLM-L6-v2` embeddings
 - 🔐 **API key authentication** — Static key-based auth (Phase 1), Supabase JWT (Phase 2)
 - ⚡ **Async-first** — FastAPI async endpoints with thread-safe embedding
 - 🐳 **Docker Compose** — One-command production stack (PostgreSQL + Qdrant)
 - 📊 **React dashboard** — Full UI for storing, searching, and managing memories
-- 🔌 **OpenClaw plugin** — Native plugin for agent memory (remember/recall)
+- 🔌 **OpenClaw plugin** — Native plugin for agent memory (remember/recall + Felix tools)
 - 📦 **Dual mode** — SQLite (dev) / PostgreSQL (prod), in-memory Qdrant (dev) / server (prod)
+
+### Felix Hybrid Layer (v0.4)
+- 📁 **Layer 1 — PARA Auto-Structure** — Creates `~/life/` with Archives, Areas, Resources, Projects on startup
+- 📝 **Layer 2 — Daily Notes** — Automatic daily note creation with Highlights, Decisions, Blockers, Interesting sections
+- 🔄 **Layer 3 — ECL Pipeline** — Event Consolidation Learning: watches daily notes, detects events, triggers consolidation
+- 🧠 **Layer 4 — Memify Nightly Consolidation** — Extracts tacit knowledge, generates PARA update recommendations, compresses old notes
+- 💓 **Layer 5 — CEO Heartbeat** — Reverse-prompt task generation, max-3-session concurrency, RAM monitoring
 
 ## Quick Start (Development)
 
@@ -43,7 +52,45 @@ source venv/bin/activate
 pytest -v
 ```
 
-24 tests covering: ping, auth (missing/wrong/valid key), CRUD operations, schema validation (text length, tags, source), user isolation, pagination, rate limiting.
+**71 tests** covering:
+- **Core API** (24 tests): ping, auth, CRUD, schema validation, user isolation, pagination, rate limiting
+- **Felix Layer** (47 tests):
+  - Life Layer: PARA structure, daily notes, append/read, consolidation log parsing
+  - ECL Pipeline: scanning, event detection, consolidation scheduling
+  - Memify Worker: tacit extraction, PARA updates, full consolidation
+  - CEO Heartbeat: task generation, RAM check, session concurrency, end-to-end beat
+  - API endpoints: all 10 /felix/* endpoints
+
+## Felix Hybrid Architecture
+
+```
+~/life/
+├── daily/           # Daily markdown notes (YYYY-MM-DD.md)
+│   ├── 2026-05-16.md
+│   └── 2026-05-17.md
+├── Archives/        # Completed projects (PARA)
+├── Areas/           # Ongoing responsibilities (PARA)
+├── Resources/       # Reference material (PARA)
+├── Projects/        # Active projects (PARA)
+├── consolidation-log.md  # Memify nightly output
+└── README.md        # Life structure guide
+```
+
+### Felix API Endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `POST /felix/life` | Ensure PARA structure exists |
+| `GET /felix/life/info` | PARA health and stats |
+| `GET /felix/life/daily` | Read today's daily note |
+| `POST /felix/life/daily/append` | Append to daily note section |
+| `GET /felix/life/daily/recent` | List recent daily dates |
+| `POST /felix/ecl/run` | Run ECL pipeline |
+| `GET /felix/ecl/status` | ECL pipeline status |
+| `POST /felix/consolidate` | Run Memify nightly consolidation |
+| `GET /felix/consolidation/log` | Latest consolidation entry |
+| `GET /felix/ceo/beat` | CEO heartbeat cycle |
+| `GET /felix/ceo/status` | CEO session status |
 
 ## Production Deployment
 
@@ -178,26 +225,33 @@ This adds two tools:
 | `QDRANT_HOST` | `localhost` | Qdrant server host |
 | `QDRANT_PORT` | `6333` | Qdrant server port |
 | `RATE_LIMIT_PER_SEC` | `10` | Requests per second per user |
+| `OMNIMIND_LIFE_DIR` | `~/life` | Felix PARA root directory |
+| `ECL_AUTO_RUN` | `true` | Run ECL pipeline on startup |
 
 ## Project Structure
 
 ```
 omnimind/
 ├── backend/
-│   ├── main.py          # FastAPI app + endpoints
-│   ├── config.py        # Environment config
-│   ├── database.py      # SQLAlchemy models
-│   ├── auth.py          # API key / JWT auth
-│   ├── embeddings.py    # sentence-transformers wrapper
-│   ├── vector_store.py  # Qdrant client wrapper
-│   ├── rate_limit.py    # Token bucket limiter
+│   ├── main.py              # FastAPI app + endpoints
+│   ├── config.py            # Environment config
+│   ├── database.py          # SQLAlchemy models
+│   ├── auth.py              # API key / JWT auth
+│   ├── embeddings.py        # sentence-transformers wrapper
+│   ├── vector_store.py      # Qdrant client wrapper
+│   ├── rate_limit.py        # Token bucket limiter
+│   ├── life_layer.py        # Felix Layer 1-2: PARA + daily notes
+│   ├── ecl_pipeline.py      # Felix Layer 3: ECL pipeline
+│   ├── memify_worker.py     # Felix Layer 4: Memify consolidation
+│   ├── ceo_heartbeat.py     # Felix Layer 5: CEO heartbeat
 │   └── tests/
-│       └── test_api.py  # 24 integration tests
-├── frontend/            # React + Vite + Tailwind dashboard
+│       ├── test_api.py      # 24 core integration tests
+│       └── test_felix.py    # 47 Felix layer tests
+├── frontend/                # React + Vite + Tailwind dashboard
 ├── infra/
 │   └── docker-compose.yml
 ├── integration/
-│   └── openclaw-plugin/ # Native OpenClaw plugin
+│   └── openclaw-plugin/     # Native OpenClaw plugin (6 tools)
 ├── Dockerfile
 ├── docker-compose.yml
 └── README.md
