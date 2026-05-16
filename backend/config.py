@@ -44,6 +44,10 @@ QDRANT_PORT = int(os.getenv("QDRANT_PORT", "6333"))
 QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "memories")
 EMBEDDING_DIM = 384
 
+# Felix Layer v0.4 embedding dimensions
+TACIT_EMBEDDING_DIM = EMBEDDING_DIM
+CEO_CONTEXT_WINDOW_DAYS = int(os.getenv("CEO_CONTEXT_WINDOW_DAYS", "14"))
+
 # Embedding model (lightweight fallback available)
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 
@@ -52,3 +56,8 @@ RATE_LIMIT_PER_SEC = int(os.getenv("RATE_LIMIT_PER_SEC", "10"))
 
 # Allowed sources for memories
 ALLOWED_SOURCES = {"telegram", "api", "web", "cli", "integration", "openclaw-plugin"}
+
+# Felix Layer (v0.4)
+LIFE_DIR = os.getenv("OMNIMIND_LIFE_DIR", os.path.expanduser("~/life"))
+ECL_AUTO_RUN = os.getenv("ECL_AUTO_RUN", "true").lower() == "true"
+CEO_HEARTBEAT_INTERVAL_SEC = int(os.getenv("CEO_HEARTBEAT_INTERVAL_SEC", "1800"))  # 30 min

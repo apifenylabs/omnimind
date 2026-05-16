@@ -26,16 +26,17 @@ cfg.MEMORY_API_KEY = "test-key"
 cfg.CORS_ORIGINS = ["*"]
 cfg.ALLOWED_SOURCES = ["api", "web", "test", "telegram", "openclaw-plugin"]
 
-from backend.main import app, qdrant
+from backend.main import app
 from backend.database import init_db, engine, Base, SessionLocal
 from backend.rate_limit import reset_rate_limiter
-from backend.vector_store import ensure_collection
+from backend.vector_store import create_qdrant_client, ensure_collection
 
 # Initialize tables in the MAIN thread (needed for module-level fixtures)
 init_db()
 
 # Ensure Qdrant in-memory collection exists (startup event not fired by TestClient)
-ensure_collection(qdrant)
+_qdrant = create_qdrant_client()
+ensure_collection(_qdrant)
 
 client = TestClient(app)
 

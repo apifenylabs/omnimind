@@ -1,6 +1,12 @@
-"""OmniMind — AI Memory API (Phase 1 MVP).
+"""OmniMind — AI Memory API (v0.4 — Felix Hybrid).
 
-Plaintext storage, static API key auth, Qdrant vector search.
+Combines:
+  - Vector/semantic memory (Qdrant/LanceDB)
+  - Relational memory (SQLite/PostgreSQL)
+  - Graph memory (Kuzu)
+  - Felix PARA Layer 1-3 (~/life/ daily notes, ECL, consolidation)
+  - CEO heartbeat (reverse-prompt task gen, RAM check)
+  - Memify nightly worker (tacit knowledge extraction)
 
 Endpoints:
   POST   /memories              Store a memory with vector embedding
@@ -9,11 +15,12 @@ Endpoints:
   DELETE /memories/{id}         Delete a memory
   GET    /ping                  Health check
   GET    /health                Detailed health
-
-Phase 2 additions:
-  - AES-256-GCM encryption of stored text
-  - Supabase JWT auth
-  - Encryption key derivation table
+  POST   /felix/life            Ensure PARA structure
+  GET    /felix/life/daily      Read today's daily note
+  POST   /felix/ecl/run         Run ECL pipeline
+  POST   /felix/consolidate     Run Memify consolidation
+  GET    /felix/ceo/beat        Run CEO heartbeat
+  GET    /felix/ceo/status      CEO status
 """
 
 import json
@@ -31,6 +38,7 @@ from sqlalchemy import desc
 
 from .config import (
     CORS_ORIGINS, ALLOWED_SOURCES, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
+    LIFE_DIR, ECL_AUTO_RUN,
 )
 from .database import get_db, init_db, MemoryRecord
 from .auth import get_user_id_middleware
@@ -38,6 +46,28 @@ get_user_id = get_user_id_middleware()
 from .embeddings import embed_text
 from .vector_store import create_qdrant_client, ensure_collection, upsert_vector, search_vectors, delete_vector
 from .rate_limit import rate_limiter
+
+# ─── Global Qdrant client (lazy init) ───
+_qdrant_instance = None
+
+
+def get_qdrant():
+    global _qdrant_instance
+    if _qdrant_instance is None:
+        _qdrant_instance = create_qdrant_client()
+        ensure_collection(_qdrant_instance)
+    return _qdrant_instance
+
+
+# Felix Layer (v0.4)
+from .life_layer import (
+    ensure_life_structure, ensure_today_note, read_daily_note,
+    list_recent_dates, scan_project_folders, latest_consolidation_entry,
+    append_to_daily_note, get_life_dir,
+)
+from .ecl_pipeline import ECLPipeline
+from .memify_worker import MemifyWorker
+from .ceo_heartbeat import CEOHeartbeat
 
 # Conditional Stripe billing (no-op if STRIPE_SECRET_KEY not set)
 try:
@@ -47,11 +77,38 @@ except Exception:
     HAS_BILLING = False
     register_billing_routes = None
 
+# Felix workers (lazy init)
+_ecl = None
+_memify = None
+_ceo = None
+
+
+def get_ecl() -> ECLPipeline:
+    global _ecl
+    if _ecl is None:
+        _ecl = ECLPipeline(life_dir=LIFE_DIR)
+    return _ecl
+
+
+def get_memify() -> MemifyWorker:
+    global _memify
+    if _memify is None:
+        _memify = MemifyWorker(life_dir=LIFE_DIR)
+    return _memify
+
+
+def get_ceo() -> CEOHeartbeat:
+    global _ceo
+    if _ceo is None:
+        _ceo = CEOHeartbeat(life_dir=LIFE_DIR)
+    return _ceo
+
+
 logger = logging.getLogger("omnimind")
 
 # --- FastAPI app ---
 
-app = FastAPI(title="OmniMind API", version="0.2.0")
+app = FastAPI(title="OmniMind API (Felix Hybrid)", version="0.4.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -66,19 +123,46 @@ if HAS_BILLING and register_billing_routes is not None:
     register_billing_routes(app)
     logger.info("Stripe billing routes registered")
 
-# --- Global Qdrant client ---
-qdrant = create_qdrant_client()
-
-# Ensure collection exists (also handles case where startup event hasn't fired)
-ensure_collection(qdrant)
-
+# --- Felix Layer — Auto-init on startup ---
 
 @app.on_event("startup")
 async def startup():
-    logger.info("OmniMind starting up...")
+    logger.info("OmniMind v0.4 (Felix Hybrid) starting up...")
+    
+    # Core DB
     init_db()
-    ensure_collection(qdrant)
-    logger.info("OmniMind ready")
+    
+    # Qdrant (lazy init via get_qdrant)
+    
+    # Felix Layer 1 — Auto-create PARA structure
+    try:
+        life_result = ensure_life_structure()
+        if life_result.get("created"):
+            logger.info("Felix PARA structure: created %d items", len(life_result["created"]))
+        logger.info("Felix Layer 1 (PARA) initialized")
+    except Exception as e:
+        logger.warning("Felix Layer 1 init failed (non-fatal): %s", e)
+    
+    # Felix Layer 2 — Ensure today's daily note
+    try:
+        ensure_today_note()
+        logger.info("Felix Layer 2 (daily note) initialized")
+    except Exception as e:
+        logger.warning("Felix Layer 2 init failed (non-fatal): %s", e)
+    
+    # Felix Layer 3 — ECL pipeline
+    if ECL_AUTO_RUN:
+        try:
+            ecl = get_ecl()
+            ecl_result = ecl.run_once()
+            logger.info("ECL pipeline: %d new notes, %d events, needs_consolidation=%s",
+                        len(ecl_result.get("new_notes", [])),
+                        ecl_result.get("events_detected", 0),
+                        ecl_result.get("consolidation_needed", False))
+        except Exception as e:
+            logger.warning("ECL init failed (non-fatal): %s", e)
+    
+    logger.info("OmniMind v0.4 ready")
 
 
 # --- Schemas ---
@@ -255,7 +339,7 @@ async def store_memory(
     db.commit()
 
     # Store vector in Qdrant
-    upsert_vector(qdrant, memory_id, vector, user_id)
+    upsert_vector(get_qdrant(), memory_id, vector, user_id)
 
     return StoreMemoryResponse(id=memory_id, status="stored")
 
@@ -275,7 +359,7 @@ async def query_memories(
     """
     query_vector = await embed_text(body.q)
 
-    search_result = search_vectors(qdrant, query_vector, user_id, top_k=10)
+    search_result = search_vectors(get_qdrant(), query_vector, user_id, top_k=10)
     if not search_result:
         return QueryMemoryResponse(results=[])
 
@@ -373,6 +457,186 @@ async def delete_memory(
     db.delete(record)
     db.commit()
 
-    delete_vector(qdrant, memory_id)
+    delete_vector(get_qdrant(), memory_id)
 
     return {"status": "deleted", "id": memory_id}
+
+
+# ═══════════════════════════════════════════════════════════════
+# Felix Layer API Endpoints (v0.4)
+# ═══════════════════════════════════════════════════════════════
+
+
+# ── Layer 1: PARA Life Structure ─────────────────────────────
+
+
+@app.post("/felix/life")
+def felix_ensure_life():
+    """Ensure PARA structure exists (Felix Layer 1)."""
+    result = ensure_life_structure()
+    return {
+        "status": "ok",
+        "created": result.get("created", []),
+        "existing": result.get("existing", []),
+    }
+
+
+@app.get("/felix/life/info")
+def felix_life_info():
+    """Get Felix PARA info and health."""
+    life_dir = str(get_life_dir())
+    # Check structure
+    from pathlib import Path
+    life = get_life_dir()
+    structure = {
+        "root": str(life),
+        "daily/": len(list((life / "daily").glob("*.md"))) if (life / "daily").exists() else 0,
+        "Archives/": (life / "Archives").exists(),
+        "Areas/": (life / "Areas").exists(),
+        "Resources/": (life / "Resources").exists(),
+        "Projects/": (life / "Projects").exists(),
+        "consolidation-log.md": (life / "consolidation-log.md").exists(),
+        "README.md": (life / "README.md").exists(),
+    }
+    recent = list_recent_dates()
+    projects = scan_project_folders()
+    latest_cons = latest_consolidation_entry()
+    return {
+        "status": "ok",
+        "life_dir": life_dir,
+        "structure": structure,
+        "recent_daily_notes": recent,
+        "active_projects": len(projects),
+        "latest_consolidation": latest_cons,
+    }
+
+
+# ── Layer 2: Daily Notes ─────────────────────────────────----
+
+
+@app.get("/felix/life/daily")
+def felix_get_daily_note(date: Optional[str] = Query(None)):
+    """Read a daily note. Defaults to today."""
+    try:
+        # Ensure today's note exists
+        ensure_today_note()
+        content = read_daily_note(date)
+        return {"status": "ok", "date": date or "today", "content": content}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/felix/life/daily/append")
+async def felix_append_daily(body: dict):
+    """Append content to a section in today's daily note.
+
+    Body: { "section": "Highlights", "content": "- Did X\n- Completed Y" }
+    """
+    section = body.get("section", "Highlights")
+    content = body.get("content", "")
+    if not content:
+        raise HTTPException(status_code=400, detail="content is required")
+    try:
+        ensure_today_note()
+        success = append_to_daily_note(section, content)
+        return {"status": "appended" if success else "failed"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/felix/life/daily/recent")
+def felix_recent_dates():
+    """List recent daily notes."""
+    return {"dates": list_recent_dates()}
+
+
+# ── Layer 3: ECL Pipeline ────────────────────────────────────
+
+
+@app.post("/felix/ecl/run")
+def felix_ecl_run(force: bool = Query(False)):
+    """Run ECL pipeline (event detection + consolidation check)."""
+    try:
+        ecl = get_ecl()
+        result = ecl.run_once(force_consolidation=force)
+        return {
+            "status": "ok",
+            "new_notes": result.get("new_notes", []),
+            "events_detected": result.get("events_detected", 0),
+            "consolidation_needed": result.get("consolidation_needed", False),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/felix/ecl/status")
+def felix_ecl_status():
+    """ECL pipeline status."""
+    ecl = get_ecl()
+    cursor = ecl.cursor if hasattr(ecl, 'cursor') else {}
+    return {
+        "last_check": cursor.get("last_check"),
+        "processed_dates": len(cursor.get("processed_dates", [])),
+        "last_consolidation": cursor.get("last_consolidation"),
+        "needs_consolidation": ecl.needs_consolidation(),
+    }
+
+
+# ── Layer 4: Consolidation (Memify Worker) ───────────────────
+
+
+@app.post("/felix/consolidate")
+def felix_consolidate():
+    """Run full nightly consolidation (Memify worker)."""
+    try:
+        memify = get_memify()
+        result = memify.run_full_consolidation()
+        return {
+            "status": "ok",
+            "consolidation": result,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/felix/consolidation/log")
+def felix_consolidation_log():
+    """Get the latest consolidation log entry."""
+    entry = latest_consolidation_entry()
+    return {"latest": entry}
+
+
+# ── Layer 5: CEO Heartbeat ───────────────────────────────────
+
+
+@app.get("/felix/ceo/beat")
+def felix_ceo_beat():
+    """Run one CEO heartbeat cycle."""
+    try:
+        ceo = get_ceo()
+        result = ceo.beat()
+        return {
+            "status": "ok",
+            "heartbeat_at": result.get("heartbeat_at"),
+            "tasks_generated": result.get("tasks_generated", []),
+            "can_launch": result.get("can_launch", False),
+            "launched": result.get("launched"),
+            "ram": result.get("ram", {}),
+            "session_count": result.get("session_count", 0),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/felix/ceo/status")
+def felix_ceo_status():
+    """CEO heartbeat status."""
+    try:
+        ceo = get_ceo()
+        active = ceo.load_existing_sessions()
+        return {
+            "active_sessions": active,
+            "max_sessions": 3,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
